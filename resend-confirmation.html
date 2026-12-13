@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="kk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>OquSpace — Email растау</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#f6f2ff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#241947}
+    header{background:white;padding:24px max(24px,5vw);box-shadow:0 1px 0 #e9e2f5;font-weight:800;font-size:24px;color:#6c35e8}
+    main{max-width:620px;margin:55px auto;padding:32px;background:white;border:1px solid #e4dcf7;border-radius:24px;box-shadow:0 8px 26px #29105a0a}
+    h1{margin:0 0 12px;font-size:30px}p{color:#625980;line-height:1.6}
+    label{display:block;font-weight:700;margin:24px 0 8px}
+    input{width:100%;padding:15px;border:1px solid #d8c8ef;border-radius:12px;font:inherit}
+    button{margin-top:18px;border:0;border-radius:13px;background:#6833e8;color:white;padding:15px 20px;font:inherit;font-weight:800;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}#status{margin-top:22px;white-space:pre-line}
+    a{color:#6438e8}
+  </style>
+  <script src="/oqu-config.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script defer>
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('form');
+    const button = document.getElementById('send');
+    const status = document.getElementById('status');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      button.disabled = true;
+      status.textContent = 'Растау хаты сұратылып жатыр…';
+      try {
+        const c = window.OQU_CONFIG;
+        if (!c?.supabaseUrl || !c?.supabaseAnonKey || c.supabaseUrl.includes('PASTE_') || c.supabaseAnonKey.includes('PASTE_')) {
+          throw new Error('Сайттың Supabase баптауы әлі толық емес.');
+        }
+        if (!window.supabase?.createClient) throw new Error('Supabase кітапханасы жүктелмеді. Бетті жаңартып көріңіз.');
+        const client = window.supabase.createClient(c.supabaseUrl, c.supabaseAnonKey);
+        const { error } = await client.auth.resend({
+          type: 'signup',
+          email: document.getElementById('email').value.trim(),
+          options: { emailRedirectTo: 'https://oquspace.vercel.app/teacher.html' }
+        });
+        if (error) throw error;
+        status.textContent = 'Сұраныс жіберілді. Поштадағы жаңа растау хатын және Спам қалтасын тексеріңіз. Хат бірден келмеуі мүмкін.';
+      } catch(err) {
+        status.textContent = 'Қате: ' + (err?.message || String(err));
+      } finally {button.disabled=false;}
+    });
+  });
+  </script>
+</head>
+<body>
+  <header>✦ OquSpace.</header>
+  <main>
+    <h1>✉️ Email мекенжайын растау</h1>
+    <p>Бұрынғы хаттағы сілтеме жұмыс істемесе, жаңа растау хатын сұратыңыз. Тек өзіңіз кіре алатын пошта мекенжайын енгізіңіз.</p>
+    <form id="form">
+      <label for="email">Email мекенжайы</label>
+      <input type="email" id="email" autocomplete="email" value="oquspace@gmail.com" required>
+      <button type="submit" id="send">Жаңа растау хатын жіберу</button>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+    <p>Растағаннан кейін <a href="/teacher.html">мұғалім кабинетіне</a> кіріңіз.</p>
+  </main>
+</body>
+</html>
