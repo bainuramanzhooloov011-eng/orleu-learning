@@ -1,0 +1,71 @@
+<!doctype html><html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OquSpace — Мұғалім кабинеті</title><link rel="stylesheet" href="oqu-panel.css"></head><body>
+<header><a class="logo" href="index.html">✦ OquSpace.</a><a class="btn secondary" href="index.html">← Сайтқа қайту</a></header>
+<main>
+<section class="panel narrow" id="authPanel"><h1>🔒 Мұғалім кабинеті</h1><p class="muted">Тек мұғалімге рұқсат етілген аккаунт кіре алады.</p><form id="loginForm"><label for="email">Мұғалімнің email мекенжайы</label><input type="email" id="email" required autocomplete="username"><label for="password">Құпиясөз</label><input type="password" id="password" required autocomplete="current-password"><div class="buttons"><button id="loginBtn" type="submit">Кабинетке кіру</button></div></form><p role="status" id="authStatus" class="muted"></p></section>
+<section id="dashboard" hidden><div class="panel"><div class="buttons" style="align-items:center;justify-content:space-between"><div><h1>Оқушылардың тапсырмалары</h1><p class="muted">Орындалған жұмыстар, бағалар және пікірлер</p></div><div class="buttons"><button id="reload" class="secondary">↻ Жаңарту</button><button id="export">Excel CSV жүктеу</button><button id="logout" class="secondary">Шығу</button></div></div><div id="statistics" class="statbar"></div>
+<div class="filters"><div><label for="studentFilter">Оқушы</label><select id="studentFilter"><option value="">Барлық оқушылар</option></select></div><div><label for="taskFilter">Тапсырма</label><select id="taskFilter"><option value="">Барлық тапсырмалар</option></select></div><div><label for="statusFilter">Күйі</label><select id="statusFilter"><option value="">Барлығы</option><option value="sent">Тапсырған</option><option value="not">Тапсырмаған</option><option value="reviewed">Тексерілген</option></select></div></div><p id="listStatus" class="muted" role="status"></p><div class="tablewrap"><table><thead><tr><th>Оқушы</th><th>Тапсырма</th><th>Күйі</th><th>Баға</th><th>Тапсырған күні</th><th>Тексеру</th></tr></thead><tbody id="tableRows"></tbody></table></div></div>
+<section id="details" class="panel" hidden><div class="buttons" style="justify-content:space-between"><h2 id="detailTitle">Тапсырма</h2><button class="secondary" id="closeDetails">Жабу</button></div><p id="detailInfo" class="muted"></p><h3>Оқушының жауаптары</h3><div id="answers"></div><form id="reviewForm"><div class="grid2"><div><label for="grade">Баға (мысалы, 90/100)</label><input id="grade" type="text" maxlength="30"></div><div><label for="feedback">Мұғалімнің пікірі</label><textarea id="feedback" maxlength="2000" placeholder="Жұмысқа пікір"></textarea></div></div><div class="buttons"><button type="submit" id="saveReview">Бағаны және пікірді сақтау</button></div></form><p id="reviewStatus" role="status"></p></section></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="oqu-config.js"></script><script src="oqu-cloud.js"></script><script src="tasks-catalog.js"></script>
+<script>
+(function(){'use strict';
+const api=window.OquCloud?.client;const $=id=>document.getElementById(id);
+const catalog=window.OQU_TASK_CATALOG || [];const taskById=Object.fromEntries(catalog.map(t=>[t.id,t]));
+let teacher=null,profiles=[],submissions=[],currentId=null;
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function nameFor(id){const p=profiles.find(x=>x.user_id===id);return p?.full_name || ('Оқушы '+id.slice(0,8));}
+function fmtDate(d){return d ? new Date(d).toLocaleString('kk-KZ') : '—';}
+function taskName(id){return taskById[id]?.title || id;}
+function answerEntries(s){const ans=s?.answer?.fields || {};const task=taskById[s?.task_id];return Object.entries(ans).filter(([k,v])=>String(v??'').trim()).map(([key,value])=>{
+  const [bi,copy,ri,ci]=key.split(':').map(Number);const rows=task?.blocks?.[bi]?.rows;
+  const rowLabel=rows?.[ri]?.[0] || ('Жол '+(ri+1));const colLabel=rows?.[0]?.[ci] || ('Баған '+(ci+1));
+  return {key,label:`${rowLabel} / ${colLabel}${copy>0?' (карточка '+(copy+1)+')':''}`,value:String(value)};
+});}
+function authMsg(text){$('authStatus').textContent=text;}
+async function checkRole(){if(!api){$('loginForm').hidden=true;authMsg('Дерекқор әлі бапталмаған. Әкімші oqu-config.js файлын толтыруы керек.');return;}
+ const {data:{user},error}=await api.auth.getUser();if(error||!user){$('dashboard').hidden=true;$('authPanel').hidden=false;return;}
+ const r=await api.from('teachers').select('user_id').eq('user_id',user.id).limit(1);
+ if(r.error||!r.data?.length){$('dashboard').hidden=true;$('authPanel').hidden=false;authMsg('Бұл аккаунтқа мұғалім рұқсаты берілмеген.');return;}
+ teacher=user;$('authPanel').hidden=true;$('dashboard').hidden=false;await load();}
+$('loginForm').onsubmit=async e=>{e.preventDefault();if(!api)return;$('loginBtn').disabled=true;authMsg('Тексеріліп жатыр…');const r=await api.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('loginBtn').disabled=false;if(r.error){authMsg('Кіру қатесі: '+r.error.message);return;}authMsg('');await checkRole();};
+$('logout').onclick=async()=>{if(api)await api.auth.signOut();teacher=null;$('dashboard').hidden=true;$('details').hidden=true;$('authPanel').hidden=false;authMsg('Кабинеттен шықтыңыз.');};
+$('reload').onclick=()=>load();$('closeDetails').onclick=()=>{$('details').hidden=true;currentId=null;};
+async function load(){ $('listStatus').textContent='Деректер жүктеліп жатыр…';
+ const [ps,ss]=await Promise.all([api.from('profiles').select('user_id,full_name,created_at').order('full_name'),api.from('submissions').select('id,student_id,task_id,answer,grade,feedback,submitted_at,reviewed_at').order('submitted_at',{ascending:false})]);
+ if(ps.error||ss.error){$('listStatus').textContent='Деректер жүктелмеді: '+(ps.error?.message||ss.error?.message);return;}
+ profiles=(ps.data||[]).filter(p=>p.user_id!==teacher.id);submissions=ss.data||[];
+ const prevStudent=$('studentFilter').value,prevTask=$('taskFilter').value;
+ $('studentFilter').innerHTML='<option value="">Барлық оқушылар</option>'+profiles.map(p=>`<option value="${esc(p.user_id)}">${esc(p.full_name)}</option>`).join('');
+ if(profiles.some(p=>p.user_id===prevStudent))$('studentFilter').value=prevStudent;
+ $('taskFilter').innerHTML='<option value="">Барлық тапсырмалар</option>'+catalog.map(t=>`<option value="${esc(t.id)}">${t.module}-модуль: ${esc(t.title)}</option>`).join('');
+ if(taskById[prevTask])$('taskFilter').value=prevTask;
+ const reviewed=submissions.filter(s=>s.reviewed_at).length;
+ $('statistics').innerHTML=`<div class="stat"><b>${profiles.length}</b>оқушы тіркелген</div><div class="stat"><b>${submissions.length}</b>жұмыс тапсырылған</div><div class="stat"><b>${reviewed}</b>тексерілген</div><div class="stat"><b>${Math.max(0,profiles.length*catalog.length-submissions.length)}</b>тапсырылмаған</div>`;
+ draw();}
+function draw(){const selectedStudent=$('studentFilter').value,selectedTask=$('taskFilter').value,status=$('statusFilter').value;
+ const students=profiles.filter(p=>!selectedStudent||p.user_id===selectedStudent);const tasks=catalog.filter(t=>!selectedTask||t.id===selectedTask);
+ const submissionsMap=new Map(submissions.map(s=>[s.student_id+':'+s.task_id,s]));
+ const rows=[];for(const p of students)for(const t of tasks){const s=submissionsMap.get(p.user_id+':'+t.id);const isReviewed=!!s?.reviewed_at;
+  if(status==='sent'&&!s||status==='not'&&s||status==='reviewed'&&!isReviewed)continue;
+  rows.push(`<tr><td>${esc(p.full_name)}</td><td>${esc(t.module+'-модуль · '+t.title)}</td><td class="${s?'submitted':'notdone'}">${!s?'Тапсырмаған':isReviewed?'✓ Тексерілген':'✓ Тапсырған'}</td><td>${esc(s?.grade||'—')}</td><td>${fmtDate(s?.submitted_at)}</td><td>${s?`<button data-review="${esc(s.id)}">Ашу</button>`:'—'}</td></tr>`);}
+ $('tableRows').innerHTML=rows.join('')||'<tr><td colspan="6">Мұндай тапсырма табылмады.</td></tr>';
+ $('listStatus').textContent=`Көрсетілген жазбалар: ${rows.length}`;
+ $('tableRows').querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>openReview(b.dataset.review));}
+['studentFilter','taskFilter','statusFilter'].forEach(id=>$(id).onchange=draw);
+function openReview(id){const s=submissions.find(x=>x.id===id);if(!s)return;currentId=id;$('details').hidden=false;
+ $('detailTitle').textContent=taskName(s.task_id);$('detailInfo').textContent=`${nameFor(s.student_id)} · ${fmtDate(s.submitted_at)}`;
+ const answers=answerEntries(s);$('answers').innerHTML=answers.length?answers.map(a=>`<div class="answer"><strong>${esc(a.label)}</strong><p>${esc(a.value)}</p></div>`).join(''):'<p>Толтырылған жауап табылмады.</p>';
+ $('grade').value=s.grade||'';$('feedback').value=s.feedback||'';$('reviewStatus').textContent='';$('details').scrollIntoView({behavior:'smooth',block:'start'});}
+$('reviewForm').onsubmit=async e=>{e.preventDefault();if(!currentId||!teacher)return;
+ $('saveReview').disabled=true;$('reviewStatus').textContent='Сақталып жатыр…';
+ const r=await api.rpc('teacher_review_submission',{p_submission_id:currentId,p_grade:$('grade').value,p_feedback:$('feedback').value});
+ $('saveReview').disabled=false;if(r.error){$('reviewStatus').textContent='Қате: '+r.error.message;return;}
+ $('reviewStatus').textContent='✅ Баға мен пікір сақталды.';await load();};
+function csvCell(x){let v=String(x??'');if(/^[\s]*[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';}
+$('export').onclick=()=>{const rows=[['Оқушы','Модуль','Тапсырма','Күйі','Баға','Пікір','Күні','Өріс','Жауап']];const byKey=new Map(submissions.map(s=>[s.student_id+':'+s.task_id,s]));
+ for(const p of profiles)for(const t of catalog){const s=byKey.get(p.user_id+':'+t.id),entries=s?answerEntries(s):[];const base=[p.full_name,t.module,t.title,!s?'Тапсырмаған':s.reviewed_at?'Тексерілген':'Тапсырған',s?.grade||'',s?.feedback||'',s?.submitted_at||''];
+ if(entries.length){for(const a of entries)rows.push([...base,a.label,a.value]);}else rows.push([...base,'','']);}
+ const csv='\ufeff'+rows.map(row=>row.map(csvCell).join(';')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='oquspace-mugalim-natizheleri.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+checkRole();
+})();
+</script></body></html>
